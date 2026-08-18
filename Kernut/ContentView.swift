@@ -149,6 +149,7 @@ final class KernutModel: ObservableObject {
     @Published var keepSessionsRefreshed = UserDefaults.standard.bool(forKey: "keepSessionsRefreshed") {
         didSet { UserDefaults.standard.set(keepSessionsRefreshed, forKey: "keepSessionsRefreshed") }
     }
+    private var statusTask: Task<Void, Never>?
 
     private let parser = AWSConfigParser()
     func refresh() {
@@ -174,7 +175,18 @@ final class KernutModel: ObservableObject {
             self.updateStatuses()
         }
     }
-    init() { refresh(); Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in Task { @MainActor in self?.updateStatuses() } } }
+    init() {
+        refresh()
+        statusTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                guard !Task.isCancelled else { return }
+                self?.updateStatuses()
+            }
+        }
+    }
+
+    deinit { statusTask?.cancel() }
 }
 
 struct ContentView: View {
