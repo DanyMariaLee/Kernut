@@ -1,4 +1,4 @@
-# <img src="docs/kernut-icon.png" alt="" width="42" align="middle"> Kernut
+**<img src="docs/squirrel-transparent.png" alt="Kernut squirrel" width="42" align="middle"> Kernut**
 
 Kernut is a native macOS menu-bar utility for managing AWS IAM Identity Center (AWS SSO) sessions and profiles.
 
