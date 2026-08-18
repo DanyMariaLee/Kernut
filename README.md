@@ -41,7 +41,7 @@ Kernut is local-first. It does not have a backend, account system, or telemetry 
 
 **Status**
 
-Kernut is an early open-source MVP. Current functionality includes menu-bar presentation, AWS CLI detection, profile discovery, SSO cache status, explicit login, and fixture-based parser tests.
+Kernut is an open-source macOS utility for AWS SSO session management. It includes menu-bar presentation, AWS CLI detection, profile discovery, SSO cache status, explicit login, automatic status monitoring, and fixture-based parser tests.
 
 **License**
 
