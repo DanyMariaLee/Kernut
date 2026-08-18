@@ -7,6 +7,7 @@
 
 import SwiftUI
 import Combine
+import AppKit
 
 struct AWSProfile: Identifiable, Equatable {
     let id: String
@@ -23,6 +24,28 @@ struct CLIStatus {
     let executable: URL?
     let version: String?
     let error: String?
+}
+
+/// Persists a user-approved bookmark to the AWS configuration directory for sandboxed builds.
+final class AWSFolderAccess {
+    private let bookmarkKey = "awsFolderBookmark"
+
+    func directoryURL() -> URL? {
+        if let bookmark = UserDefaults.standard.data(forKey: bookmarkKey) {
+            var stale = false
+            if let url = try? URL(resolvingBookmarkData: bookmark, options: [.withSecurityScope], relativeTo: nil, bookmarkDataIsStale: &stale),
+               url.startAccessingSecurityScopedResource() {
+                return url
+            }
+        }
+        let fallback = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".aws", isDirectory: true)
+        return FileManager.default.fileExists(atPath: fallback.path) ? fallback : nil
+    }
+
+    func store(url: URL) throws {
+        let bookmark = try url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)
+        UserDefaults.standard.set(bookmark, forKey: bookmarkKey)
+    }
 }
 
 enum SessionState { case valid, expiringSoon, expired, unknown }
@@ -42,9 +65,9 @@ struct SessionStatus {
 }
 
 struct SSOCacheService {
-    func status(for profile: AWSProfile) -> SessionStatus {
+    func status(for profile: AWSProfile, awsDirectory: URL? = nil) -> SessionStatus {
         guard profile.isSSO else { return SessionStatus(state: .unknown, expiry: nil) }
-        let directory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".aws/sso/cache")
+        let directory = (awsDirectory ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".aws")).appendingPathComponent("sso/cache")
         guard let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return SessionStatus(state: .unknown, expiry: nil) }
         let formatter = ISO8601DateFormatter()
         let candidates: [(Date, String?)] = files.compactMap { url in
@@ -152,17 +175,41 @@ final class KernutModel: ObservableObject {
     private var statusTask: Task<Void, Never>?
 
     private let parser = AWSConfigParser()
+    private let awsFolderAccess = AWSFolderAccess()
+    @Published var needsAWSFolderAccess = false
     func refresh() {
         isRefreshing = true; configError = nil
         cliStatus = AWSCLIService().detect()
-        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".aws/config")
+        guard let awsDirectory = awsFolderAccess.directoryURL() else {
+            profiles = []
+            needsAWSFolderAccess = true
+            isRefreshing = false
+            return
+        }
+        let url = awsDirectory.appendingPathComponent("config")
+        needsAWSFolderAccess = false
         do { profiles = parser.profiles(from: try String(contentsOf: url, encoding: .utf8)); updateStatuses() }
         catch let error as NSError where error.code == NSFileNoSuchFileError { profiles = [] }
         catch { profiles = []; configError = "Could not read ~/.aws/config: \(error.localizedDescription)" }
         isRefreshing = false
     }
+    func chooseAWSFolder() {
+        let panel = NSOpenPanel()
+        NSApp.activate(ignoringOtherApps: true)
+        panel.title = "Choose your AWS configuration folder"
+        panel.message = "Kernut needs access to the folder containing your AWS config and SSO cache. Usually this is ~/.aws."
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".aws")
+        panel.level = .modalPanel
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try awsFolderAccess.store(url: url); refresh() }
+        catch { configError = "Could not save AWS folder permission: \(error.localizedDescription)" }
+    }
     func updateStatuses() {
-        sessionStatuses = Dictionary(uniqueKeysWithValues: profiles.map { ($0.id, SSOCacheService().status(for: $0)) })
+        let awsDirectory = awsFolderAccess.directoryURL()
+        sessionStatuses = Dictionary(uniqueKeysWithValues: profiles.map { ($0.id, SSOCacheService().status(for: $0, awsDirectory: awsDirectory)) })
         if keepSessionsRefreshed {
             for profile in profiles where profile.isSSO && sessionStatuses[profile.id]?.state == .expiringSoon && !loggingIn.contains(profile.id) { AWSCLIService().silentRefresh(profile: profile.name) }
         }
@@ -196,11 +243,17 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack { VStack(alignment: .leading, spacing: 2) { Text("Kernut").font(.headline); Text("AWS SSO session manager").font(.caption2).foregroundStyle(.secondary) }; Spacer(); Button { model.refresh() } label: { Group { if model.isRefreshing { ProgressView().controlSize(.small) } else { Image(systemName: "arrow.clockwise") } }.frame(width: 22, height: 22).contentShape(Rectangle()) }.buttonStyle(.borderless).disabled(model.isRefreshing).help("Refresh profiles and session status") }
             Divider()
-            if let cli = model.cliStatus {
-                Label(cli.version.map { "AWS CLI \($0) detected" } ?? cli.error ?? "AWS CLI unavailable", systemImage: cli.executable == nil ? "exclamationmark.triangle" : "checkmark.circle")
-                    .font(.caption).foregroundStyle(cli.executable == nil ? .orange : .secondary)
+            if let cli = model.cliStatus, let version = cli.version {
+                Label("AWS CLI \(version) detected", systemImage: "checkmark.circle")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             if let error = model.configError { Text(error).font(.caption).foregroundStyle(.red) }
+            if model.needsAWSFolderAccess {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Allow access to your AWS folder to get started.").font(.caption)
+                    Button("Choose AWS folder…") { model.chooseAWSFolder() }.buttonStyle(.bordered).controlSize(.small)
+                }
+            }
             Toggle("Allow automatic refresh", isOn: $model.keepSessionsRefreshed).toggleStyle(.checkbox).font(.caption).help("Kernut delegates refresh to the installed AWS CLI. It never stores credentials; AWS may require browser sign-in or MFA.")
             if model.profiles.isEmpty { ContentUnavailableView("No AWS profiles found", systemImage: "person.crop.circle.badge.questionmark", description: Text("Add profiles to ~/.aws/config to get started.")) }
             else { ForEach(model.profiles) { profile in
