@@ -4,14 +4,14 @@ Kernut is a native macOS menu-bar utility for managing AWS IAM Identity Center (
 
 It discovers local AWS CLI profiles, shows session health and remaining time, and lets you start an explicit `aws sso login` flow without handling passwords or credentials itself.
 
-## Requirements
+**Requirements**
 
 - macOS
 - Xcode
 - AWS CLI v2
 - AWS IAM Identity Center profiles configured in `~/.aws/config`
 
-## Build and run
+**Build and run**
 
 Open `Kernut.xcodeproj` in Xcode, select the **Kernut** scheme, and run it. Kernut appears in the menu bar and reads AWS configuration locally.
 
@@ -22,7 +22,7 @@ aws configure sso
 aws sso login --profile <profile-name>
 ```
 
-## Tests
+**Tests**
 
 Run the fixture-based parser tests with **⌘U** in Xcode, or:
 
@@ -35,14 +35,14 @@ xcodebuild test \
   -destination 'platform=macOS'
 ```
 
-## Privacy and security
+**Privacy and security**
 
 Kernut is local-first. It does not have a backend, account system, or telemetry requirement. It delegates authentication to the installed AWS CLI, never asks for AWS passwords, and does not send AWS configuration or credentials to an external service.
 
-## Status
+**Status**
 
 Kernut is an early open-source MVP. Current functionality includes menu-bar presentation, AWS CLI detection, profile discovery, SSO cache status, explicit login, and fixture-based parser tests.
 
-## License
+**License**
 
 MIT License. See the repository license file.
