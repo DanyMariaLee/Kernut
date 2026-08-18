@@ -22,6 +22,22 @@ aws configure sso
 aws sso login --profile <profile-name>
 ```
 
+**Homebrew**
+
+Install the latest direct-distribution build from the Kernut tap:
+
+```bash
+brew tap DanyMariaLee/kernut
+brew trust --cask danymarialee/kernut/kernut
+brew install --cask kernut
+```
+
+Update it later with `brew upgrade --cask kernut`. Uninstall it with:
+
+```bash
+brew uninstall --cask --zap kernut
+```
+
 **Tests**
 
 Run the fixture-based parser tests with **⌘U** in Xcode, or:
